@@ -46,6 +46,26 @@ const BatIconPrefsPage = GObject.registerClass(
         [1.0, 1.333, 1.618, 2.0]
       );
 
+      this._addSliderRow(
+        'iconsize',
+        _('Icon size'),
+        [0.5, 1.0, 1.5, 2.0],
+        0.5,
+        2.0
+      );
+
+      // Text size also scales the adjacent percentage label, which stays
+      // usable in "Text" style, so this slider is never made insensitive.
+      this._addSliderRow(
+        'textsize',
+        _('Text size'),
+        [0.5, 1.0, 1.5, 2.0],
+        0.5,
+        2.0
+      );
+
+      this._addRevertRow();
+
       this._addComboRow('orientation', _('Orientation'), {
         vertical: _('Vertical'),
         horizontal: _('Horizontal'),
@@ -56,6 +76,8 @@ const BatIconPrefsPage = GObject.registerClass(
         'show-battery-percentage',
         'icon-scale',
         'icon-orientation',
+        'icon-size',
+        'text-size',
       ].map(prop =>
         this._settings.connect(`changed::${prop}`, this._sync.bind(this))
       );
@@ -104,6 +126,21 @@ const BatIconPrefsPage = GObject.registerClass(
         this._settings.get_double('icon-scale'),
         showIcon
       );
+
+      // Icon size (insensitive in "Text" style, like horizontal scale)
+      this.setScaleOption(
+        'iconsize',
+        this._settings.get_double('icon-size'),
+        showIcon
+      );
+
+      // Text size (adjacent label remains visible in "Text" style)
+      this.setScaleOption(
+        'textsize',
+        this._settings.get_double('text-size'),
+        true
+      );
+
       delete this.__syncing;
       this._updateSettings();
     }
@@ -158,6 +195,16 @@ const BatIconPrefsPage = GObject.registerClass(
       if (scaleAdj._valid) {
         this._settings.set_double('icon-scale', scaleAdj.value);
       }
+
+      for (const [prop, key] of [
+        ['iconsize', 'icon-size'],
+        ['textsize', 'text-size'],
+      ]) {
+        const [, adj] = this._rows[prop];
+        if (adj._valid) {
+          this._settings.set_double(key, adj.value);
+        }
+      }
     }
 
     _addComboRow(prop, title, options) {
@@ -175,10 +222,10 @@ const BatIconPrefsPage = GObject.registerClass(
       this._group.add(row);
     }
 
-    _addSliderRow(prop, title, marks) {
+    _addSliderRow(prop, title, marks, lower = 1.0, upper = 2.0) {
       const adjustment = new Gtk.Adjustment({
-        lower: 1.0,
-        upper: 2.0,
+        lower,
+        upper,
         step_increment: 0.001,
       });
       const slider = new Gtk.Scale({
@@ -206,6 +253,23 @@ const BatIconPrefsPage = GObject.registerClass(
         adjustment._valid = true;
         this._updateSettings();
       });
+      this._group.add(row);
+    }
+
+    _addRevertRow() {
+      const row = new Adw.ActionRow({ title: _('Sizes') });
+      const button = new Gtk.Button({
+        label: _('Revert sizes to defaults'),
+        valign: Gtk.Align.CENTER,
+      });
+      button.connect('clicked', () => {
+        // Sizes only: icon/text size and horizontal scale. All other
+        // settings (style, power-mode colours, ...) are left untouched.
+        for (const key of ['icon-size', 'text-size', 'icon-scale']) {
+          this._settings.reset(key);
+        }
+      });
+      row.add_suffix(button);
       this._group.add(row);
     }
   }

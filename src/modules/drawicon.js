@@ -167,6 +167,15 @@ export const BatteryDrawIcon = GObject.registerClass(
         GObject.ParamFlags.READWRITE,
         true
       ),
+      'text-scale': GObject.ParamSpec.double(
+        'text-scale',
+        'text-scale',
+        'text-scale',
+        GObject.ParamFlags.READWRITE,
+        0,
+        1000,
+        1
+      ),
     },
   },
   class BatteryDrawIcon extends St.DrawingArea {
@@ -178,7 +187,6 @@ export const BatteryDrawIcon = GObject.registerClass(
         style_class,
       });
       this.idolWidget = idolWidget;
-
       // https://github.com/LineageOS/android_frameworks_base/blob/-/packages/SettingsLib/src/com/android/settingslib/graph/BatteryMeterDrawableBase.java#L158
       this._bolt_path = pathFromDescription(
         'M 165 0 L 887 0 L 455 368 L 1000 368 L 9 1000 L 355 475 L 0 475 z'
@@ -190,6 +198,7 @@ export const BatteryDrawIcon = GObject.registerClass(
         'notify::percentage',
         'notify::status-style',
         'notify::vertical',
+        'notify::text-scale',
       ]) {
         this.connect(signal, () => this.queue_repaint());
       }
@@ -408,6 +417,10 @@ export const BatteryDrawIcon = GObject.registerClass(
       if (fontSizeFraction !== null) {
         // Note: fontSizeFraction == 1 is not identity
         fontDesc.set_size(Math.round(fontSizeFraction * fontDesc.get_size()));
+      }
+      // User text-size scaling, applied after the fraction heuristic above
+      if (this.textScale && this.textScale !== 1) {
+        fontDesc.set_size(Math.round(fontDesc.get_size() * this.textScale));
       }
       const content = charging
         ? 'bolt'
