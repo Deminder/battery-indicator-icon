@@ -29,5 +29,18 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <range min="0.1" max="1000"/>
       <summary>Icon scale as aspect ratio width/height</summary>
     </key>
+
+    <key type="d" name="icon-size">
+      <default>1</default>
+      <range min="0.1" max="1000"/>
+      <summary>Icon size as factor of the panel icon size</summary>
+    </key>
+
+    <key type="d" name="text-size">
+      <default>1</default>
+      <range min="0.1" max="1000"/>
+      <summary>Percentage text size as factor of the default text size</summary>
+    </key>
+
   </schema>
 </schemalist>

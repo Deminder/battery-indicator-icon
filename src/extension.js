@@ -17,6 +17,14 @@ import {
 import { PowerManagerProxyMock } from './modules/mock.js';
 import { debugMode } from './modules/util.js';
 
+// Scaled font size for an adjacent percentage label, derived from the
+// label's own theme-node font (Pango units: 1024 units per point).
+function labelFontSize(label, textSize) {
+  const font = label.get_theme_node?.()?.get_font?.();
+  const sizePt = font ? font.get_size() / 1024 : 0;
+  return sizePt > 0 ? `${(sizePt * textSize).toFixed(1)}pt` : null;
+}
+
 export default class BatteryIndicatorIcon extends Extension {
   setupDone = false;
 
@@ -71,7 +79,10 @@ export default class BatteryIndicatorIcon extends Extension {
         this._patch(sysIndicator, powerToggle);
 
         // Update properties of BatteryDrawIcons
-        const height = this._theme.scaleFactor * 16; // panel.js::PANEL_ICON_SIZE === 16
+        const iconSize = settings.get_double('icon-size') || 1;
+        const textSize = settings.get_double('text-size') || 1;
+        // panel.js::PANEL_ICON_SIZE === 16
+        const height = this._theme.scaleFactor * 16 * iconSize;
         const width = Math.round(height * settings.get_double('icon-scale'));
         let charging = this._proxy.State === UPowerGlib.DeviceState.CHARGING;
         let percentage = this._proxy.Percentage;
@@ -100,6 +111,7 @@ export default class BatteryIndicatorIcon extends Extension {
             : BInner.EMPTY,
           visible: statusStyleStr !== 'hidden',
           vertical: settings.get_string('icon-orientation') === 'vertical',
+          textScale: textSize,
         };
         sysIndicator._drawicon.set(props);
         powerToggle._drawicon.set({
@@ -121,8 +133,22 @@ export default class BatteryIndicatorIcon extends Extension {
             ? `color: ${rgbaStr(colors.warning)};`
             : `color: ${rgbaStr(colors.error)};`;
         }
-        sysIndicator._percentageLabel.set_style(style);
-        powerToggle._title.set_style(style);
+        // Merge the scaled text size into the same style string, keeping
+        // the hidden-mode warning/error colours above intact. At the
+        // default size (1) no font-size is set, preserving today's style.
+        const pctFontSize =
+          textSize !== 1
+            ? labelFontSize(sysIndicator._percentageLabel, textSize)
+            : null;
+        const titleFontSize =
+          textSize !== 1 ? labelFontSize(powerToggle._title, textSize) : null;
+
+        sysIndicator._percentageLabel.set_style(
+          pctFontSize ? `${style}font-size: ${pctFontSize};` : style
+        );
+        powerToggle._title.set_style(
+          titleFontSize ? `${style}font-size: ${titleFontSize};` : style
+        );
 
         if (debugMode) {
           // Debug: Ensure that text label is updated by the mocked _proxy
@@ -168,6 +194,8 @@ export default class BatteryIndicatorIcon extends Extension {
       'show-icon-text',
       'icon-scale',
       'icon-orientation',
+      'icon-size',
+      'text-size',
     ].map(prop => settings.connect(`changed::${prop}`, update.bind(this)));
 
     update();
@@ -222,7 +250,6 @@ export default class BatteryIndicatorIcon extends Extension {
         style_class: 'battery-indicator',
         idolWidget: sysIndicator._indicator,
       });
-
       sysIndicator.replace_child(
         sysIndicator._indicator,
         sysIndicator._drawicon

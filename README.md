@@ -22,10 +22,14 @@ Addtionally, the battery percentage text may be shown next to or inside the icon
 The design is inspired by [LineageOS](https://github.com/LineageOS/android_frameworks_base/blob/lineage-20.0/packages/SettingsLib/src/com/android/settingslib/graph).
 
 Moreover, the orientation and horizontal scale of the icon may be adjusted.
-<p align="center">
-<img alt="Battery horizontal slim" height="128" src="data/battery_slim_icon.png"/>
-<img alt="Battery horizontal plump" height="128" src="data/battery_plump_icon.png"/>
-</p>
+
+### Icon and text size
+
+The overall icon height ("Icon size") and the battery percentage text
+("Text size", both inside the icon and next to it) can be scaled between
+50% and 200% in the preferences; 100% is the default. The "Revert sizes to
+defaults" button resets only the size settings (icon size, text size and
+horizontal scale) to 100%, leaving all other settings unchanged.
 
 ## Manual Installation
 
