@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2023 Deminder <tremminder@gmail.com>
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+import Gio from 'gi://Gio';
+import GLib from 'gi://GLib';
 import St from 'gi://St';
 import UPowerGlib from 'gi://UPowerGlib';
 
@@ -12,10 +14,26 @@ import {
   BatteryDrawIcon,
   BInner,
   BStatusStyle,
+  colorFromCssString,
   rgbaStr,
 } from './modules/drawicon.js';
 import { PowerManagerProxyMock } from './modules/mock.js';
 import { debugMode } from './modules/util.js';
+
+// Extract a `color:` declaration from an inline style string (as set e.g.
+// by the Battery Power Mode Indicator extension) and parse it. Returns null
+// when no parseable colour is present, so callers fall through to native
+// power-profile or level-based colours.
+function parseInlineColor(style) {
+  if (!style) {
+    return null;
+  }
+  const match = String(style).match(/(?:^|;)\s*color\s*:\s*([^;]+)/i);
+  if (!match) {
+    return null;
+  }
+  return colorFromCssString(match[1].replace(/!important\s*$/i, '').trim());
+}
 
 export default class BatteryIndicatorIcon extends Extension {
   setupDone = false;
@@ -73,6 +91,11 @@ export default class BatteryIndicatorIcon extends Extension {
         // Update properties of BatteryDrawIcons
         const height = this._theme.scaleFactor * 16; // panel.js::PANEL_ICON_SIZE === 16
         const width = Math.round(height * settings.get_double('icon-scale'));
+        // Colour precedence is applied in BatteryDrawIcon: an externally
+        // set inline colour on the indicator container wins over the
+        // native power-profile colour, which wins over level colours.
+        const externalColor = parseInlineColor(sysIndicator.style);
+        const nativePowerColor = this._nativePowerColor(settings);
         let charging = this._proxy.State === UPowerGlib.DeviceState.CHARGING;
         let percentage = this._proxy.Percentage;
         const statusStyleStr = settings.get_string('status-style');
@@ -107,6 +130,14 @@ export default class BatteryIndicatorIcon extends Extension {
           // Percentage text is always shown next to powerToggle
           inner: charging ? BInner.CHARGING : BInner.EMPTY,
         });
+        for (const drawicon of [
+          sysIndicator._drawicon,
+          powerToggle._drawicon,
+        ]) {
+          drawicon.powerColor = nativePowerColor;
+          drawicon.externalColor = externalColor;
+          drawicon.queue_repaint();
+        }
         let style = '';
         if (statusStyleStr === 'hidden') {
           // Text only mode: Style existing percentage labels
@@ -168,7 +199,61 @@ export default class BatteryIndicatorIcon extends Extension {
       'show-icon-text',
       'icon-scale',
       'icon-orientation',
+      'power-saver-color',
+      'power-saver-enabled',
+      'power-balanced-color',
+      'power-balanced-enabled',
+      'power-performance-color',
+      'power-performance-enabled',
     ].map(prop => settings.connect(`changed::${prop}`, update.bind(this)));
+
+    // Repaint promptly when another extension sets/clears an inline
+    // colour style on the indicator container.
+    this._sysStyleId = sysIndicator.connect('style-changed', update.bind(this));
+
+    // Track the active power profile via power-profiles-daemon. Any
+    // failure (no provider on the bus, unknown profile) is swallowed:
+    // _activeProfile stays null and level-based colours are used.
+    this._activeProfile = null;
+    this._powerProxy = null;
+    this._powerProxyId = null;
+    try {
+      const powerProxy = new Gio.DBusProxy({
+        g_bus_type: Gio.BusType.SYSTEM,
+        g_name: 'net.hadess.PowerProfiles',
+        g_object_path: '/net/hadess/PowerProfiles',
+        g_interface_name: 'net.hadess.PowerProfiles',
+      });
+      this._powerProxy = powerProxy;
+      powerProxy.init_async(GLib.PRIORITY_DEFAULT, null, (ppProxy, res) => {
+        try {
+          ppProxy.init_finish(res);
+        } catch (e) {
+          this._activeProfile = null;
+          return;
+        }
+        if (!this.setupDone) {
+          return;
+        }
+        this._activeProfile =
+          ppProxy.get_cached_property('ActiveProfile')?.unpack() ?? null;
+        this._powerProxyId = ppProxy.connect(
+          'g-properties-changed',
+          (ppProxy2, _changed) => {
+            this._activeProfile =
+              ppProxy2.get_cached_property('ActiveProfile')?.unpack() ??
+              this._activeProfile;
+            if (this.setupDone) {
+              update();
+            }
+          }
+        );
+        update();
+      });
+    } catch (e) {
+      this._powerProxy = null;
+      this._activeProfile = null;
+    }
 
     update();
     this.setupDone = true;
@@ -213,7 +298,39 @@ export default class BatteryIndicatorIcon extends Extension {
     this._settingsIds = null;
     this._settings = null;
 
+    // Disconnect power-profile proxy and indicator style listener
+    if (this._powerProxy && this._powerProxyId) {
+      this._powerProxy.disconnect(this._powerProxyId);
+    }
+    this._powerProxyId = null;
+    this._powerProxy = null;
+    this._activeProfile = null;
+    if (this._sysStyleId) {
+      sysIndicator.disconnect(this._sysStyleId);
+    }
+    this._sysStyleId = null;
+
     this._unpatch(sysIndicator, powerToggle);
+  }
+
+  // Native power-profile colour for the active profile, or null when the
+  // profile is unset/unknown or its colouring is disabled in preferences.
+  _nativePowerColor(settings) {
+    // ActiveProfile values mapped to their settings key prefixes:
+    // power-saver -> power-saver-*, balanced -> power-balanced-*, etc.
+    const prefixes = {
+      'power-saver': 'power-saver',
+      balanced: 'power-balanced',
+      performance: 'power-performance',
+    };
+    const prefix = prefixes[this._activeProfile];
+    if (!prefix) {
+      return null;
+    }
+    if (!settings.get_boolean(`${prefix}-enabled`)) {
+      return null;
+    }
+    return colorFromCssString(settings.get_string(`${prefix}-color`));
   }
 
   _patch(sysIndicator, powerToggle) {
@@ -222,6 +339,10 @@ export default class BatteryIndicatorIcon extends Extension {
         style_class: 'battery-indicator',
         idolWidget: sysIndicator._indicator,
       });
+      // Compatibility shim: let the Battery Power Mode Indicator extension
+      // find the drawn icon as a battery icon by name search.
+      // eslint-disable-next-line camelcase
+      sysIndicator._drawicon.icon_name = 'battery-indicator-icon';
 
       sysIndicator.replace_child(
         sysIndicator._indicator,
@@ -232,6 +353,8 @@ export default class BatteryIndicatorIcon extends Extension {
         style_class: 'battery-quick-toggle',
         idolWidget: powerToggle._icon,
       });
+      // eslint-disable-next-line camelcase
+      powerToggle._drawicon.icon_name = 'battery-indicator-icon';
       powerToggle._box.replace_child(powerToggle._icon, powerToggle._drawicon);
 
       if (debugMode) {

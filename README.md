@@ -22,6 +22,22 @@ Addtionally, the battery percentage text may be shown next to or inside the icon
 The design is inspired by [LineageOS](https://github.com/LineageOS/android_frameworks_base/blob/lineage-20.0/packages/SettingsLib/src/com/android/settingslib/graph).
 
 Moreover, the orientation and horizontal scale of the icon may be adjusted.
+
+### Power mode colours
+
+The drawn icon can be coloured by the active system power profile
+(`power-saver`, `balanced`, `performance`, via power-profiles-daemon):
+each profile has an enable toggle and colour in the preferences (defaults:
+power-saver `#2DBA6E` on, performance `#3484E4` on, balanced `#FFFFFF`
+off). Disabled/unset profiles keep the usual level-based colours, and
+low-charge warning/error fill colours are preserved. Without a
+power-profile provider the extension simply keeps the level-based colours.
+
+This also stays compatible with the
+[Battery Power Mode Indicator](https://extensions.gnome.org/extension/9204/battery-power-mode-indicator/)
+extension: the drawn icon is discoverable as a battery icon, and an inline
+colour set on the indicator by that extension takes precedence over the
+native power-mode colour while present.
 <p align="center">
 <img alt="Battery horizontal slim" height="128" src="data/battery_slim_icon.png"/>
 <img alt="Battery horizontal plump" height="128" src="data/battery_plump_icon.png"/>

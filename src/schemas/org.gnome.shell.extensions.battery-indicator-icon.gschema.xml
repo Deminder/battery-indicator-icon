@@ -29,5 +29,35 @@ SPDX-License-Identifier: GPL-3.0-or-later
       <range min="0.1" max="1000"/>
       <summary>Icon scale as aspect ratio width/height</summary>
     </key>
+
+    <key type="s" name="power-saver-color">
+      <default>"#2DBA6E"</default>
+      <summary>Icon colour in power-saver profile</summary>
+    </key>
+
+    <key type="b" name="power-saver-enabled">
+      <default>true</default>
+      <summary>Colour the icon in power-saver profile</summary>
+    </key>
+
+    <key type="s" name="power-balanced-color">
+      <default>"#FFFFFF"</default>
+      <summary>Icon colour in balanced profile</summary>
+    </key>
+
+    <key type="b" name="power-balanced-enabled">
+      <default>false</default>
+      <summary>Colour the icon in balanced profile</summary>
+    </key>
+
+    <key type="s" name="power-performance-color">
+      <default>"#3484E4"</default>
+      <summary>Icon colour in performance profile</summary>
+    </key>
+
+    <key type="b" name="power-performance-enabled">
+      <default>true</default>
+      <summary>Colour the icon in performance profile</summary>
+    </key>
   </schema>
 </schemalist>
