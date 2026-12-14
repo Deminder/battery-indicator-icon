@@ -77,6 +77,96 @@ function getWhiteColor() {
   }
 }
 
+const NAMED_COLORS = {
+  black: '#000000',
+  white: '#ffffff',
+  red: '#ff0000',
+  green: '#008000',
+  lime: '#00ff00',
+  blue: '#0000ff',
+  yellow: '#ffff00',
+  cyan: '#00ffff',
+  aqua: '#00ffff',
+  magenta: '#ff00ff',
+  fuchsia: '#ff00ff',
+  orange: '#ffa500',
+  purple: '#800080',
+  pink: '#ffc0cb',
+  brown: '#a52a2a',
+  gray: '#808080',
+  grey: '#808080',
+  silver: '#c0c0c0',
+  maroon: '#800000',
+  olive: '#808000',
+  teal: '#008080',
+  navy: '#000080',
+};
+
+// Parse a CSS colour value (#hex, rgb()/rgba() or a named colour) into the
+// colour type used by iconColors on this Shell version. Returns null for
+// unparseable values so callers can fall through to level-based colours.
+export function colorFromCssString(value) {
+  if (!value) {
+    return null;
+  }
+  let v = String(value).trim().toLowerCase();
+  let rgba = null;
+  if (v === 'transparent') {
+    rgba = [0, 0, 0, 0];
+  } else if (NAMED_COLORS[v]) {
+    v = NAMED_COLORS[v];
+  }
+  if (!rgba && v.startsWith('#')) {
+    const hex = v.slice(1);
+    if (/^[0-9a-f]{3}$|^[0-9a-f]{4}$|^[0-9a-f]{6}$|^[0-9a-f]{8}$/.test(hex)) {
+      const full = hex.length <= 4 ? [...hex].map(ch => ch + ch).join('') : hex;
+      rgba = [
+        parseInt(full.slice(0, 2), 16),
+        parseInt(full.slice(2, 4), 16),
+        parseInt(full.slice(4, 6), 16),
+        full.length === 8 ? parseInt(full.slice(6, 8), 16) : 255,
+      ].map(n => n / 255);
+    }
+  } else if (!rgba) {
+    const match = v.match(/^rgba?\(([^)]*)\)$/);
+    if (match) {
+      const parts = match[1].split(/[\s,/]+/).filter(Boolean);
+      if (parts.length >= 3) {
+        const channel = p =>
+          p.endsWith('%')
+            ? Math.min(1, Math.max(0, parseFloat(p) / 100))
+            : Math.min(255, Math.max(0, parseFloat(p))) / 255;
+        const alpha = p =>
+          p === undefined
+            ? 1
+            : p.endsWith('%')
+            ? Math.min(1, Math.max(0, parseFloat(p) / 100))
+            : Math.min(1, Math.max(0, parseFloat(p)));
+        rgba = [
+          channel(parts[0]),
+          channel(parts[1]),
+          channel(parts[2]),
+          alpha(parts[3]),
+        ];
+      }
+    }
+  }
+  if (!rgba || rgba.some(n => Number.isNaN(n))) {
+    return null;
+  }
+  if (majorShellVersion >= 47) {
+    const c = new Cogl.Color();
+    c.init_from_4f(rgba[0], rgba[1], rgba[2], rgba[3]);
+    return c;
+  }
+  const c = new Clutter.Color();
+  c.red = Math.round(rgba[0] * 255);
+  c.green = Math.round(rgba[1] * 255);
+  c.blue = Math.round(rgba[2] * 255);
+  c.alpha = Math.round(rgba[3] * 255);
+  return c;
+}
+
 function batteryIconPaint(
   cr,
   buttonPathFunc,
@@ -178,6 +268,12 @@ export const BatteryDrawIcon = GObject.registerClass(
         style_class,
       });
       this.idolWidget = idolWidget;
+      // Native power-profile colour and externally applied inline colour
+      // (Clutter/Cogl colour objects or null). Plain JS properties, as a
+      // boxed GObject property for the colour type is not portable across
+      // the supported Shell versions; callers queue_repaint() after setting.
+      this.powerColor = null;
+      this.externalColor = null;
 
       // https://github.com/LineageOS/android_frameworks_base/blob/-/packages/SettingsLib/src/com/android/settingslib/graph/BatteryMeterDrawableBase.java#L158
       this._bolt_path = pathFromDescription(
@@ -355,10 +451,16 @@ export const BatteryDrawIcon = GObject.registerClass(
         BStatusStyle.PLAIN,
         BStatusStyle.CIRCLE,
       ].map(s => this.statusStyle === s);
-      const fColor =
+      const levelFColor =
         this.percentage > 5 || charging
           ? iconColors.foreground
           : iconColors.error;
+      // Colour precedence: external inline colour > native power-profile
+      // colour > level-based colours. The fill logic below is unchanged, so
+      // warning (<=15%) / error (<=5%) fill colours and the plump
+      // charging-success fill still signal low/critical charge.
+      const overrideColor = this.externalColor ?? this.powerColor ?? null;
+      const fColor = overrideColor ?? levelFColor;
       const bColor = fColor.copy();
       bColor.alpha *= 0.5;
       const fillColor =

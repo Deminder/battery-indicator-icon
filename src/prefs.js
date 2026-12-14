@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import Adw from 'gi://Adw';
+import Gdk from 'gi://Gdk';
 import Gio from 'gi://Gio';
 import Gtk from 'gi://Gtk';
 import GObject from 'gi://GObject';
@@ -46,6 +47,16 @@ const BatIconPrefsPage = GObject.registerClass(
         [1.0, 1.333, 1.618, 2.0]
       );
 
+      // Modes are settings key prefixes: power-saver-*, power-balanced-*,
+      // power-performance-*.
+      for (const [mode, title] of [
+        ['power-saver', _('Power saver colour')],
+        ['power-balanced', _('Balanced colour')],
+        ['power-performance', _('Performance colour')],
+      ]) {
+        this._addPowerRow(mode, title);
+      }
+
       this._addComboRow('orientation', _('Orientation'), {
         vertical: _('Vertical'),
         horizontal: _('Horizontal'),
@@ -56,6 +67,12 @@ const BatIconPrefsPage = GObject.registerClass(
         'show-battery-percentage',
         'icon-scale',
         'icon-orientation',
+        'power-saver-color',
+        'power-saver-enabled',
+        'power-balanced-color',
+        'power-balanced-enabled',
+        'power-performance-color',
+        'power-performance-enabled',
       ].map(prop =>
         this._settings.connect(`changed::${prop}`, this._sync.bind(this))
       );
@@ -104,6 +121,8 @@ const BatIconPrefsPage = GObject.registerClass(
         this._settings.get_double('icon-scale'),
         showIcon
       );
+
+      this._syncPowerRows(showIcon);
       delete this.__syncing;
       this._updateSettings();
     }
@@ -175,10 +194,10 @@ const BatIconPrefsPage = GObject.registerClass(
       this._group.add(row);
     }
 
-    _addSliderRow(prop, title, marks) {
+    _addSliderRow(prop, title, marks, lower = 1.0, upper = 2.0) {
       const adjustment = new Gtk.Adjustment({
-        lower: 1.0,
-        upper: 2.0,
+        lower,
+        upper,
         step_increment: 0.001,
       });
       const slider = new Gtk.Scale({
@@ -207,6 +226,55 @@ const BatIconPrefsPage = GObject.registerClass(
         this._updateSettings();
       });
       this._group.add(row);
+    }
+
+    _addPowerRow(mode, title) {
+      if (!this._powerRows) {
+        this._powerRows = {};
+      }
+      const row = new Adw.ActionRow({ title });
+      const toggle = new Gtk.Switch({ valign: Gtk.Align.CENTER });
+      toggle.connect('notify::active', () => {
+        if (this.__syncing) {
+          return;
+        }
+        this._settings.set_boolean(`${mode}-enabled`, toggle.active);
+      });
+      const colorButton = new Gtk.ColorButton({ valign: Gtk.Align.CENTER });
+      colorButton.connect('color-set', () => {
+        if (this.__syncing) {
+          return;
+        }
+        const rgba = colorButton.get_rgba();
+        const hex = channel =>
+          Math.round(Math.min(1, Math.max(0, channel)) * 255)
+            .toString(16)
+            .padStart(2, '0');
+        this._settings.set_string(
+          `${mode}-color`,
+          `#${hex(rgba.red)}${hex(rgba.green)}${hex(rgba.blue)}`.toUpperCase()
+        );
+      });
+      row.add_suffix(toggle);
+      row.add_suffix(colorButton);
+      this._powerRows[mode] = { row, toggle, colorButton };
+      this._group.add(row);
+    }
+
+    _syncPowerRows(sensitive) {
+      if (!this._powerRows) {
+        return;
+      }
+      for (const [mode, { row, toggle, colorButton }] of Object.entries(
+        this._powerRows
+      )) {
+        toggle.active = this._settings.get_boolean(`${mode}-enabled`);
+        const rgba = new Gdk.RGBA();
+        if (rgba.parse(this._settings.get_string(`${mode}-color`))) {
+          colorButton.set_rgba(rgba);
+        }
+        row.sensitive = sensitive;
+      }
     }
   }
 );
